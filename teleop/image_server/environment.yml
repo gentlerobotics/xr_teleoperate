@@ -1,0 +1,12 @@
+name: xr_teleoperate
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.9
+  - opencv
+  - numpy
+  - pip
+  - pip:
+    - pyzmq
+    - logging-multiprocessing
