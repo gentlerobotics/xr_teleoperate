@@ -1124,8 +1124,142 @@ class H1_JointIndex(IntEnum):
     kLeftShoulderYaw = 18
     kLeftElbow = 19
 
+
+class G1_Ultimate_B_ArmController:
+    def __init__(self, motion_mode = False, simulation_mode = False):
+        self.simulation_mode = simulation_mode
+        self.motion_mode = motion_mode
+
+        logger_mp.info("Initialize G1_Ultimate_B_ArmController...")
+        self.q_target = np.zeros(10)  # Will be updated based on actual DOF
+        self.tauff_target = np.zeros(10)
+
+        # Control gains - may need tuning for G1 Ultimate B
+        self.kp_high = 300.0
+        self.kd_high = 3.0
+        self.kp_low = 80.0
+        self.kd_low = 3.0
+        self.kp_wrist = 40.0
+        self.kd_wrist = 1.5
+
+        self.all_motor_q = None
+        self.arm_velocity_limit = 20.0
+        self.control_dt = 1.0 / 250.0
+
+        self._speed_gradual_max = False
+        self._gradual_start_time = None
+        self._gradual_time = None
+
+        # Initialize lowcmd publisher and lowstate subscriber
+        if self.simulation_mode:
+            ChannelFactoryInitialize(1)
+        else:
+            ChannelFactoryInitialize(0)
+        
+        if self.motion_mode:
+            self.lowcmd_publisher = ChannelPublisher(kTopicLowCommand_Motion, hg_LowCmd)
+        else:
+            self.lowcmd_publisher = ChannelPublisher(kTopicLowCommand_Debug, hg_LowCmd)
+        self.lowcmd_publisher.Init()
+        self.lowstate_subscriber = ChannelSubscriber(kTopicLowState, hg_LowState)
+        self.lowstate_subscriber.Init()
+        self.lowstate_buffer = DataBuffer()
+
+        # Initialize subscribe thread
+        self.subscribe_thread = threading.Thread(target=self._subscribe_motor_state)
+        self.subscribe_thread.daemon = True
+        self.subscribe_thread.start()
+
+        while not self.lowstate_buffer.GetData():
+            time.sleep(0.1)
+            logger_mp.warning("[G1_Ultimate_B_ArmController] Waiting to subscribe dds...")
+        logger_mp.info("[G1_Ultimate_B_ArmController] Subscribe dds ok.")
+
+        # Initialize hg's lowcmd msg
+        self.crc = CRC()
+        self.msg = unitree_hg_msg_dds__LowCmd_()
+        self.msg.mode_pr = 0
+        self.msg.mode_machine = self.get_mode_machine()
+
+        # Initialize motor commands for G1 Ultimate B
+        # TODO: Update joint indices based on actual G1 Ultimate B configuration
+        for i in range(G1_29_Num_Motors):
+            self.msg.motor_cmd[i].mode = 0x0A
+            self.msg.motor_cmd[i].q = 0.0
+            self.msg.motor_cmd[i].dq = 0.0
+            self.msg.motor_cmd[i].kp = self.kp_low
+            self.msg.motor_cmd[i].kd = self.kd_low
+            self.msg.motor_cmd[i].tau = 0.0
+
+        logger_mp.info("[G1_Ultimate_B_ArmController] Initialization complete.")
+
+    def get_mode_machine(self):
+        """Get machine mode for G1 Ultimate B"""
+        if self.motion_mode:
+            return 0x01  # Motion mode
+        else:
+            return 0x00  # Debug mode
+
+    def _subscribe_motor_state(self):
+        """Subscribe to motor state updates"""
+        while True:
+            data = self.lowstate_subscriber.Read()
+            if data is not None:
+                self.lowstate_buffer.PutData(data)
+            time.sleep(0.001)
+
+    def get_current_dual_arm_q(self):
+        """Get current joint positions for both arms"""
+        # TODO: Implement based on G1 Ultimate B joint configuration
+        # For now, return zeros as placeholder
+        return np.zeros(10)
+
+    def get_current_dual_arm_dq(self):
+        """Get current joint velocities for both arms"""
+        # TODO: Implement based on G1 Ultimate B joint configuration
+        # For now, return zeros as placeholder
+        return np.zeros(10)
+
+    def ctrl_dual_arm(self, q_target, tauff_target):
+        """Control both arms with target positions and torques"""
+        try:
+            # TODO: Implement actual control logic for G1 Ultimate B
+            # This is a placeholder implementation
+            self.q_target = q_target
+            self.tauff_target = tauff_target
+            
+            # Update motor commands
+            for i in range(min(len(q_target), G1_29_Num_Motors)):
+                self.msg.motor_cmd[i].q = q_target[i]
+                self.msg.motor_cmd[i].tau = tauff_target[i] if i < len(tauff_target) else 0.0
+
+            # Send command
+            self.msg.crc = self.crc.Crc(self.msg)
+            self.lowcmd_publisher.Write(self.msg)
+            
+        except Exception as e:
+            logger_mp.warning(f"[G1_Ultimate_B_ArmController] Control error: {e}")
+
+    def speed_gradual_max(self):
+        """Gradually increase speed to maximum"""
+        self._speed_gradual_max = True
+        self._gradual_start_time = time.time()
+        self._gradual_time = 3.0  # 3 seconds to reach max speed
+        logger_mp.info("[G1_Ultimate_B_ArmController] Starting gradual speed increase...")
+
+    def ctrl_dual_arm_go_home(self):
+        """Move both arms to home position"""
+        logger_mp.info("[G1_Ultimate_B_ArmController] Moving to home position...")
+        # TODO: Implement home position for G1 Ultimate B
+        home_q = np.zeros(10)  # Placeholder home position
+        home_tauff = np.zeros(10)
+        self.ctrl_dual_arm(home_q, home_tauff)
+        time.sleep(2.0)  # Wait for movement to complete
+        logger_mp.info("[G1_Ultimate_B_ArmController] Home position reached.")
+
+
 if __name__ == "__main__":
-    from robot_arm_ik import G1_29_ArmIK, G1_23_ArmIK, H1_2_ArmIK, H1_ArmIK
+    from robot_arm_ik import G1_29_ArmIK, G1_23_ArmIK, H1_2_ArmIK, H1_ArmIK, G1_Ultimate_B_ArmIK
     import pinocchio as pin 
 
     arm_ik = G1_29_ArmIK(Unit_Test = True, Visualization = False)

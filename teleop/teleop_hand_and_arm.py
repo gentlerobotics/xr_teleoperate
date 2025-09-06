@@ -15,8 +15,8 @@ parent_dir = os.path.dirname(current_dir)
 sys.path.append(parent_dir)
 
 from televuer import TeleVuerWrapper
-from teleop.robot_control.robot_arm import G1_29_ArmController, G1_23_ArmController, H1_2_ArmController, H1_ArmController
-from teleop.robot_control.robot_arm_ik import G1_29_ArmIK, G1_23_ArmIK, H1_2_ArmIK, H1_ArmIK
+from teleop.robot_control.robot_arm import G1_29_ArmController, G1_23_ArmController, G1_Ultimate_B_ArmController, H1_2_ArmController, H1_ArmController
+from teleop.robot_control.robot_arm_ik import G1_29_ArmIK, G1_23_ArmIK, G1_Ultimate_B_ArmIK, H1_2_ArmIK, H1_ArmIK
 from teleop.robot_control.robot_hand_unitree import Dex3_1_Controller, Dex1_1_Gripper_Controller
 from teleop.robot_control.robot_hand_inspire import Inspire_Controller
 from teleop.robot_control.robot_hand_brainco import Brainco_Controller
@@ -59,7 +59,7 @@ if __name__ == '__main__':
 
     # basic control parameters
     parser.add_argument('--xr-mode', type=str, choices=['hand', 'controller'], default='hand', help='Select XR device tracking source')
-    parser.add_argument('--arm', type=str, choices=['G1_29', 'G1_23', 'H1_2', 'H1'], default='G1_29', help='Select arm controller')
+    parser.add_argument('--arm', type=str, choices=['G1_29', 'G1_23', 'G1_Ultimate_B', 'H1_2', 'H1'], default='G1_29', help='Select arm controller')
     parser.add_argument('--ee', type=str, choices=['dex1', 'dex3', 'inspire1', 'brainco'], help='Select end effector controller')
     # mode flags
     parser.add_argument('--motion', action = 'store_true', help = 'Enable motion control mode')
@@ -143,6 +143,9 @@ if __name__ == '__main__':
     elif args.arm == "G1_23":
         arm_ik = G1_23_ArmIK()
         arm_ctrl = G1_23_ArmController(motion_mode=args.motion, simulation_mode=args.sim)
+    elif args.arm == "G1_Ultimate_B":
+        arm_ik = G1_Ultimate_B_ArmIK()
+        arm_ctrl = G1_Ultimate_B_ArmController(motion_mode=args.motion, simulation_mode=args.sim)
     elif args.arm == "H1_2":
         arm_ik = H1_2_ArmIK()
         arm_ctrl = H1_2_ArmController(simulation_mode=args.sim)

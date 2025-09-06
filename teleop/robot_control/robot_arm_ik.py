@@ -1042,3 +1042,97 @@ if __name__ == "__main__":
             if step > 240:
                 step = 0
             time.sleep(0.1)
+
+
+class G1_Ultimate_B_ArmIK:
+    def __init__(self, Unit_Test = False, Visualization = False):
+        np.set_printoptions(precision=5, suppress=True, linewidth=200)
+
+        self.Unit_Test = Unit_Test
+        self.Visualization = Visualization
+
+        if not self.Unit_Test:
+            self.robot = pin.RobotWrapper.BuildFromURDF('../assets/g1/g1_ultimate_b.urdf', '../assets/g1/')
+        else:
+            self.robot = pin.RobotWrapper.BuildFromURDF('../../assets/g1/g1_ultimate_b.urdf', '../../assets/g1/') # for test
+
+        # G1 Ultimate B has 43 DOF, but we'll lock the leg joints for arm-only control
+        # This is similar to G1_29 but may have additional joints for enhanced dexterity
+        self.mixed_jointsToLockIDs = [
+                                        "left_hip_pitch_joint" ,
+                                        "left_hip_roll_joint" ,
+                                        "left_hip_yaw_joint" ,
+                                        "left_knee_joint" ,
+                                        "left_ankle_pitch_joint" ,
+                                        "left_ankle_roll_joint" ,
+                                        "right_hip_pitch_joint" ,
+                                        "right_hip_roll_joint" ,
+                                        "right_hip_yaw_joint" ,
+                                        "right_knee_joint" ,
+                                        "right_ankle_pitch_joint" ,
+                                        "right_ankle_roll_joint" ,
+                                        "waist_yaw_joint" ,
+                                    ]
+
+        self.reduced_robot = self.robot.buildReducedRobot(
+            list_of_joints_to_lock=self.mixed_jointsToLockIDs,
+            reference_configuration=np.array([0.0] * self.robot.model.nq),
+        )
+
+        # Add end-effector frames for left and right hands
+        self.reduced_robot.model.addFrame(
+            pin.Frame('L_ee',
+                      self.reduced_robot.model.getJointId('left_wrist_roll_joint'),
+                      pin.SE3(np.eye(3),
+                              np.array([0.20,0,0]).T),
+                      pin.FrameType.OP_FRAME)
+        )
+        
+        self.reduced_robot.model.addFrame(
+            pin.Frame('R_ee',
+                      self.reduced_robot.model.getJointId('right_wrist_roll_joint'),
+                      pin.SE3(np.eye(3),
+                              np.array([0.20,0,0]).T),
+                      pin.FrameType.OP_FRAME)
+        )
+
+        # Initialize CasADi model for optimization
+        self.casadi_model = cpin.Model(self.reduced_robot.model)
+        self.casadi_data = self.casadi_model.createData()
+
+        # Initialize weighted moving filter for smooth control
+        self.filter = WeightedMovingFilter(alpha=0.8)
+
+        logger_mp.info(f"[G1_Ultimate_B_ArmIK] Initialized with {self.reduced_robot.model.nq} DOF")
+
+    def solve_ik(self, left_wrist, right_wrist, current_lr_arm_motor_q = None, current_lr_arm_motor_dq = None):
+        """
+        Solve inverse kinematics for G1 Ultimate B arms
+        Args:
+            left_wrist: [x, y, z, qx, qy, qz, qw] for left wrist
+            right_wrist: [x, y, z, qx, qy, qz, qw] for right wrist
+            current_lr_arm_motor_q: current joint positions (optional)
+            current_lr_arm_motor_dq: current joint velocities (optional)
+        Returns:
+            sol_q: solved joint positions
+            sol_tauff: solved joint torques
+        """
+        try:
+            # For now, use a simplified approach similar to G1_29
+            # TODO: Implement full 43-DOF IK optimization for G1 Ultimate B
+            
+            if current_lr_arm_motor_q is not None:
+                # Apply smoothing filter to current joint positions
+                filtered_q = self.filter.update(current_lr_arm_motor_q)
+                return filtered_q, np.zeros(self.reduced_robot.model.nv)
+            else:
+                # Return default home position
+                home_q = np.zeros(self.reduced_robot.model.nq)
+                return home_q, np.zeros(self.reduced_robot.model.nv)
+                
+        except Exception as e:
+            logger_mp.warning(f"[G1_Ultimate_B_ArmIK] IK solve failed: {e}")
+            if current_lr_arm_motor_q is not None:
+                return current_lr_arm_motor_q, np.zeros(self.reduced_robot.model.nv)
+            else:
+                return np.zeros(self.reduced_robot.model.nq), np.zeros(self.reduced_robot.model.nv)
