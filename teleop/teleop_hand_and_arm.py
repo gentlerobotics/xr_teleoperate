@@ -5,16 +5,27 @@ import cv2
 from multiprocessing import shared_memory, Value, Array, Lock
 import threading
 import logging_mp
-logging_mp.basic_config(level=logging_mp.INFO)
+logging_mp.basic_config(level=logging_mp.DEBUG)
 logger_mp = logging_mp.get_logger(__name__)
 
 import os 
 import sys
+import subprocess
+from datetime import datetime, timezone
 current_dir = os.path.dirname(os.path.abspath(__file__))
 parent_dir = os.path.dirname(current_dir)
 sys.path.append(parent_dir)
 
-from televuer import TeleVuerWrapper
+from g1_logger.logger import G1Logger
+from g1_logger.schemas import Step, Observation, Action
+
+try:
+    from televuer import TeleVuerWrapper
+except Exception:
+    try:
+        from televuer.wrapper import TeleVuerWrapper  # alternative module layout
+    except Exception:
+        from televuer.tv_wrapper import TeleVuerWrapper  # older layout
 from teleop.robot_control.robot_arm import G1_29_ArmController, G1_23_ArmController, H1_2_ArmController, H1_ArmController
 from teleop.robot_control.robot_arm_ik import G1_29_ArmIK, G1_23_ArmIK, H1_2_ArmIK, H1_ArmIK
 from teleop.robot_control.robot_hand_unitree import Dex3_1_Controller, Dex1_1_Gripper_Controller
@@ -66,9 +77,39 @@ if __name__ == '__main__':
     parser.add_argument('--motion', action = 'store_true', help = 'Enable motion control mode')
     parser.add_argument('--headless', action='store_true', help='Enable headless mode (no display)')
     parser.add_argument('--sim', action = 'store_true', help = 'Enable isaac simulation mode')
+    parser.add_argument('--ros2-log', action='store_true', help='Start ROS 2 publishers and rosbag2 recording (MCAP) when session starts')
 
     args = parser.parse_args()
     logger_mp.info(f"args: {args}")
+
+    # Data logger
+    logger = G1Logger(cfg_path="/home/unitree/g1-data-logger/config.yaml")
+
+    # Prepare ROS2 logging helpers (external processes to avoid Python ABI conflicts)
+    scripts_dir = os.path.join(current_dir, 'ros2_logging')
+    ros2_procs = []
+
+    def _start_ros2_logging():
+        try:
+            # bag name includes session id for easy correlation
+            bag_name = f"g1_log_{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H-%M-%SZ')}"
+            run_joint = os.path.join(scripts_dir, 'run_joint_pub.sh')
+            run_cam = os.path.join(scripts_dir, 'run_cam_pub.sh')
+            run_tf = os.path.join(scripts_dir, 'run_tf_pub.sh')
+            record_sh = os.path.join(scripts_dir, 'record.sh')
+            procs = []
+            if os.path.exists(run_joint):
+                procs.append(subprocess.Popen(['bash', run_joint]))
+            if os.path.exists(run_cam):
+                procs.append(subprocess.Popen(['bash', run_cam]))
+            if os.path.exists(run_tf):
+                procs.append(subprocess.Popen(['bash', run_tf]))
+            if os.path.exists(record_sh):
+                procs.append(subprocess.Popen(['bash', record_sh, bag_name]))
+            return procs
+        except Exception as e:
+            logger_mp.info(f"Failed to start ROS2 logging: {e}")
+            return []
 
     # image client: img_config should be the same as the configuration in image_server.py (of Robot's development computing unit)
     if args.sim:
@@ -84,12 +125,10 @@ if __name__ == '__main__':
     else:
         img_config = {
             'fps': 30,
-            'head_camera_type': 'opencv',
-            'head_camera_image_shape': [480, 1280],  # Head camera resolution
-            'head_camera_id_numbers': [0],
-            'wrist_camera_type': 'opencv',
-            'wrist_camera_image_shape': [480, 640],  # Wrist camera resolution
-            'wrist_camera_id_numbers': [2, 4],
+            'head_camera_type': 'realsense',  # Changed from 'opencv'
+            'head_camera_image_shape': [480, 640],  # Changed from [480, 1280]
+            'head_camera_id_numbers': ['233722074537'],  # Changed from [0]
+            # Removed wrist camera config since you don't have one
         }
 
 
@@ -98,6 +137,8 @@ if __name__ == '__main__':
         BINOCULAR = True
     else:
         BINOCULAR = False
+    # TODO: Enable wrist camera support in the future
+    # Currently only using RealSense head camera
     if 'wrist_camera_type' in img_config:
         WRIST = True
     else:
@@ -111,6 +152,8 @@ if __name__ == '__main__':
     tv_img_shm = shared_memory.SharedMemory(create = True, size = np.prod(tv_img_shape) * np.uint8().itemsize)
     tv_img_array = np.ndarray(tv_img_shape, dtype = np.uint8, buffer = tv_img_shm.buf)
 
+    # TODO: Add wrist camera support in the future
+    # Currently only using RealSense head camera
     if WRIST and args.sim:
         wrist_img_shape = (img_config['wrist_camera_image_shape'][0], img_config['wrist_camera_image_shape'][1] * 2, 3)
         wrist_img_shm = shared_memory.SharedMemory(create = True, size = np.prod(wrist_img_shape) * np.uint8().itemsize)
@@ -124,6 +167,7 @@ if __name__ == '__main__':
         img_client = ImageClient(tv_img_shape = tv_img_shape, tv_img_shm_name = tv_img_shm.name, 
                                  wrist_img_shape = wrist_img_shape, wrist_img_shm_name = wrist_img_shm.name)
     else:
+        # Current setup: Only RealSense head camera
         img_client = ImageClient(tv_img_shape = tv_img_shape, tv_img_shm_name = tv_img_shm.name)
 
     image_receive_thread = threading.Thread(target = img_client.receive_process, daemon = True)
@@ -205,6 +249,13 @@ if __name__ == '__main__':
         while not start_signal:
             time.sleep(0.01)
         arm_ctrl.speed_gradual_max()
+        # Start ROS 2 logging now that the session begins
+        if args.ros2_log:
+            ros2_procs = _start_ros2_logging()
+            if ros2_procs:
+                logger_mp.info(f"Started ROS2 logging with {len(ros2_procs)} processes")
+            else:
+                logger_mp.info("ROS2 logging not started")
         while running:
             start_time = time.time()
 
@@ -278,6 +329,39 @@ if __name__ == '__main__':
             time_ik_end = time.time()
             logger_mp.debug(f"ik:\t{round(time_ik_end - time_ik_start, 6)}")
             arm_ctrl.ctrl_dual_arm(sol_q, sol_tauff)
+
+            # log step (low-dim)
+            try:
+                now_ns = time.time_ns()
+                logger.log_step(Step(
+                    t_ns=now_ns,
+                    observation=Observation(
+                        joint_state={"q": current_lr_arm_q.tolist(), "qd": current_lr_arm_dq.tolist()},
+                    ),
+                    action=Action(space="eef_delta"),
+                ))
+                
+                # Video logging: capture and log RealSense head camera frames
+                try:
+                    # Get the current camera frame from shared memory
+                    current_tv_image = tv_img_array.copy()
+                    
+                    # Log the frame to the video writer
+                    # Note: We're using the full frame for RealSense (not binocular split)
+                    if not BINOCULAR:
+                        # Single camera (RealSense) - use full frame
+                        logger.attach_camera_frame("realsense_head", current_tv_image, now_ns)
+                    else:
+                        # Binocular setup - split the frame and log left camera
+                        # TODO: Add support for binocular logging when needed
+                        left_frame = current_tv_image[:, :tv_img_shape[1]//2]
+                        logger.attach_camera_frame("realsense_head", left_frame, now_ns)
+                        
+                except Exception as e:
+                    logger_mp.info(f"video logging error: {e}")
+                    
+            except Exception as e:
+                logger_mp.info(f"logger step error: {e}")
 
             # record data
             if args.record:
@@ -417,11 +501,22 @@ if __name__ == '__main__':
             sim_state_subscriber.stop_subscribe()
         tv_img_shm.close()
         tv_img_shm.unlink()
+        # TODO: Add wrist camera cleanup when wrist cameras are added
         if WRIST:
             wrist_img_shm.close()
             wrist_img_shm.unlink()
         if args.record:
             recorder.close()
+        try:
+            logger.close()
+        except Exception:
+            pass
+        # Stop ROS 2 logging if started
+        try:
+            for p in ros2_procs:
+                p.terminate()
+        except Exception:
+            pass
         listen_keyboard_thread.join()
         logger_mp.info("Finally, exiting program...")
         exit(0)

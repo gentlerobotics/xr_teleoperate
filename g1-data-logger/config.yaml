@@ -1,0 +1,33 @@
+data_root: "/data/robot-logs"
+robot_model: "unitree_g1"
+embodiment: "humanoid"
+teleop_device: "quest3_webxr"
+
+episode_idle_split_s: 8.0
+
+cameras:
+  # TODO: Add wrist cameras in the future
+  # wrist:
+  #   fps: 20
+  #   frame_size: [640, 480]
+  #   codec: "mp4v"
+  
+  # RealSense head camera (currently active)
+  realsense_head:
+    fps: 30
+    frame_size: [640, 480]  # Match RealSense D405 resolution
+    codec: "mp4v"
+  
+  # TODO: Add exterior cameras in the future
+  # exterior_1:
+  #   fps: 20
+  #   frame_size: [1280, 720]
+  #   codec: "mp4v"
+
+mcap:
+  chunk_size_bytes: 16777216
+  use_zstd: true
+
+# Disk guardrails
+disk_min_free_gb: 10
+max_session_duration_minutes: 120

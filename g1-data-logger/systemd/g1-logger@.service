@@ -1,0 +1,14 @@
+[Unit]
+Description=G1 Data Logger (%i)
+After=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/g1-data-logger
+ExecStart=/usr/bin/python3 -m g1_logger.logger
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+
+

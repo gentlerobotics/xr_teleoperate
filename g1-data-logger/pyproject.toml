@@ -1,0 +1,16 @@
+[project]
+name = "g1-data-logger"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+  "mcap~=1.2",
+  "numpy<2",
+  "opencv-python-headless",
+  "pydantic>=2",
+  "pyyaml",
+]
+
+[tool.ruff]
+line-length = 100
+
+
