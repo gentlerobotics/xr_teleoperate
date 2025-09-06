@@ -25,27 +25,51 @@ class RealSenseCamera(object):
         self.init_realsense()
 
     def init_realsense(self):
+        try:
+            self.pipeline = rs.pipeline()
+            config = rs.config()
+            
+            if self.serial_number is not None:
+                config.enable_device(self.serial_number)
+            
+            # Try different configurations in order of preference
+            configs_to_try = [
+                (self.img_shape[1], self.img_shape[0], rs.format.bgr8, self.fps),
+                (640, 480, rs.format.bgr8, 30),  # Fallback to standard resolution
+                (1280, 720, rs.format.bgr8, 30),  # Another fallback
+            ]
+            
+            profile = None
+            for width, height, format, fps in configs_to_try:
+                try:
+                    config.enable_stream(rs.stream.color, width, height, format, fps)
+                    profile = self.pipeline.start(config)
+                    logger_mp.info(f"[RealSense] Successfully started with resolution {width}x{height} at {fps}fps")
+                    break
+                except Exception as e:
+                    logger_mp.warning(f"[RealSense] Failed to start with {width}x{height}: {e}")
+                    config = rs.config()  # Reset config
+                    if self.serial_number is not None:
+                        config.enable_device(self.serial_number)
+                    continue
+            
+            if profile is None:
+                raise RuntimeError("Failed to start RealSense pipeline with any configuration")
+                
+            self._device = profile.get_device()
+            if self._device is None:
+                logger_mp.error('[Image Server] pipe_profile.get_device() is None .')
+                
+            if self.enable_depth:
+                assert self._device is not None
+                depth_sensor = self._device.first_depth_sensor()
+                self.g_depth_scale = depth_sensor.get_depth_scale()
 
-        self.pipeline = rs.pipeline()
-        config = rs.config()
-        if self.serial_number is not None:
-            config.enable_device(self.serial_number)
-
-        config.enable_stream(rs.stream.color, self.img_shape[1], self.img_shape[0], rs.format.bgr8, self.fps)
-
-        if self.enable_depth:
-            config.enable_stream(rs.stream.depth, self.img_shape[1], self.img_shape[0], rs.format.z16, self.fps)
-
-        profile = self.pipeline.start(config)
-        self._device = profile.get_device()
-        if self._device is None:
-            logger_mp.error('[Image Server] pipe_profile.get_device() is None .')
-        if self.enable_depth:
-            assert self._device is not None
-            depth_sensor = self._device.first_depth_sensor()
-            self.g_depth_scale = depth_sensor.get_depth_scale()
-
-        self.intrinsics = profile.get_stream(rs.stream.color).as_video_stream_profile().get_intrinsics()
+            self.intrinsics = profile.get_stream(rs.stream.color).as_video_stream_profile().get_intrinsics()
+            
+        except Exception as e:
+            logger_mp.error(f"[RealSense] Failed to initialize: {e}")
+            raise
 
     def get_frame(self):
         frames = self.pipeline.wait_for_frames()
@@ -309,12 +333,10 @@ class ImageServer:
 if __name__ == "__main__":
     config = {
         'fps': 30,
-        'head_camera_type': 'opencv',
-        'head_camera_image_shape': [480, 1280],  # Head camera resolution
-        'head_camera_id_numbers': [0],
-        'wrist_camera_type': 'opencv',
-        'wrist_camera_image_shape': [480, 640],  # Wrist camera resolution
-        'wrist_camera_id_numbers': [2, 4],
+        'head_camera_type': 'realsense',
+        'head_camera_image_shape': [480, 640],  # Head camera resolution
+        'head_camera_id_numbers': ['339322073697'],
+        # Removed wrist camera config since you don't have one
     }
 
     server = ImageServer(config, Unit_Test=False)
